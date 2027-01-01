@@ -356,8 +356,10 @@ function polykit_run_all_checks(original, translated, editor_id, form_index) {
 		polykit_push_messages_as_items(results.warning, buckets.warning || [], guideline);
 		polykit_push_messages_as_items(results.notice, buckets.notice || [], guideline);
 	};
+	const editor_el = "string" === typeof editor_id && editor_id ? document.querySelector(editor_id) : null;
+	const meta_text = editor_el ? (editor_el.querySelector(".meta")?.textContent || "") : "";
 	merge_buckets(polykit_collect_general_checks(original, translated));
-	merge_buckets(polykit_collect_locale_checks(original, translated));
+	merge_buckets(polykit_collect_locale_checks(original, translated, { meta_text }));
 	merge_buckets(polykit_collect_glossary_warnings(editor_id, form_index), "3");
 	if (0 === form_index) {
 		merge_buckets(polykit_collect_gp_warning_messages(editor_id));
