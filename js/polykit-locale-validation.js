@@ -24,7 +24,26 @@ const polykit_katakana_choon_rules = [
 	{ wrong: /アップローダ(?!ー)/, right: "アップローダー", label: "アップローダ" },
 	{ wrong: /ヘッダ(?!ー)/, right: "ヘッダー", label: "ヘッダ" },
 	{ wrong: /フッタ(?!ー)/, right: "フッター", label: "フッタ" },
+	{ wrong: /プロバイダ(?!ー)/, right: "プロバイダー", label: "プロバイダ" },
+	{ wrong: /パラメータ(?!ー)/, right: "パラメーター", label: "パラメータ" },
+	{ wrong: /フィルタ(?!ー|リング)/, right: "フィルター", label: "フィルタ" },
+	{ wrong: /カテゴリ(?!ー)/, right: "カテゴリー", label: "カテゴリ" },
+	{ wrong: /クエリ(?!ー)/, right: "クエリー", label: "クエリ" },
+	{ wrong: /セキュリティー/, right: "セキュリティ", label: "セキュリティー" },
+	{ wrong: /ライブラリー/, right: "ライブラリ", label: "ライブラリー" },
 ];
+
+const polykit_comma_list_context_re = /comma[- ]separated|separated by commas/i;
+
+/**
+ * 翻訳者コメントやコンテキストがカンマ区切りリストを示しているか判定する。
+ *
+ * @param {string} meta_text
+ * @returns {boolean}
+ */
+function polykit_is_comma_separated_list_context(meta_text) {
+	return "string" === typeof meta_text && polykit_comma_list_context_re.test(meta_text);
+}
 
 // %d 系は半角数字に置換されるため「1」として 1-9 の検査対象に含める。
 // %s 系は内容が不明なため中立のセンチネルでマスクする。
@@ -35,7 +54,7 @@ function polykit_mask_locale_text(text) {
 		.replace(/%(\d+\$)?d/g, "1")
 		.replace(/%(\d+\$)?s/g, "\x01")
 		.replace(/<[^>]+>/g, "\x01")
-		.replace(/https?:\/\/\S+/g, "\x01");
+		.replace(/https?:\/\/[^\s<>"'\u3041-\u3096\u30A1-\u30FA\u4E00-\u9FFF]+/g, "\x01");
 }
 
 /**
@@ -131,9 +150,11 @@ function polykit_mixed_boundary_needs_space(before, after) {
  * @returns {string} 問題のある境界。該当しない場合は空文字。
  */
 function polykit_get_unspaced_mixed_boundary(masked) {
-	for (let i = 1; i < masked.length; i++) {
-		const before = masked[i - 1];
-		const after = masked[i];
+	// WordPress 日本語用語集の定訳「eコマース」は 1-4 の英日スペース例外。
+	const normalized = masked.replace(/eコマース/g, "\x01");
+	for (let i = 1; i < normalized.length; i++) {
+		const before = normalized[i - 1];
+		const after = normalized[i];
 		if (polykit_mixed_boundary_needs_space(before, after)) {
 			return before + after;
 		}
@@ -186,13 +207,16 @@ function polykit_paren_needs_outside_space(masked) {
  * 1-1: 日本語文脈での半角「,」「.」句読点を検出する。
  *
  * @param {string} masked
+ * @param {{ is_comma_list?: boolean }} [options]
  * @returns {string} 検出した半角句読点（重複なし）。
  */
-function polykit_get_halfwidth_japanese_punctuation_chars(masked) {
+function polykit_get_halfwidth_japanese_punctuation_chars(masked, options = {}) {
 	const found = [];
 	const cjk = /[\u3040-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/;
+	const allow_comma = Boolean(options && options.is_comma_list);
 
 	if (
+		!allow_comma &&
 		cjk.test(masked) && /,/.test(masked) &&
 		(/[\u3040-\u9FFF\u3400-\u4DBF\uF900-\uFAFF],/.test(masked) ||
 			/,\s*[\u3040-\u9FFF\u3400-\u4DBF\uF900-\uFAFF]/.test(masked))
@@ -222,20 +246,29 @@ function polykit_has_paren_period_before_close(masked) {
  *
  * @param {string} original 原文。
  * @param {string} text 訳文。
+ * @param {{ is_comma_list?: boolean, meta_text?: string }} [options]
  * @returns {{ warning: string[], notice: string[] }}
  */
-function polykit_collect_locale_checks(original, text) {
+function polykit_collect_locale_checks(original, text, options = {}) {
 	const results = { warning: [], notice: [] };
 	if ("ja" !== polykit_get_lang()) {
 		return results;
 	}
 	const masked = polykit_mask_locale_text(text);
+	const is_comma_list = Boolean(
+		options &&
+			(options.is_comma_list ||
+				polykit_is_comma_separated_list_context(options.meta_text)),
+	);
 	const push = (key, message) => {
 		polykit_push_message_by_check_level(results, key, message);
 	};
 
 	if (polykit_is_check_enabled("ja_japanese_punctuation")) {
-		const punctuation = polykit_get_halfwidth_japanese_punctuation_chars(masked);
+		const punctuation = polykit_get_halfwidth_japanese_punctuation_chars(
+			masked,
+			{ is_comma_list },
+		);
 		if (punctuation) {
 			push(
 				"ja_japanese_punctuation",
@@ -421,17 +454,19 @@ function polykit_collect_locale_checks(original, text) {
 /**
  * @param {string} original 原文。
  * @param {string} text 訳文。
+ * @param {{ is_comma_list?: boolean, meta_text?: string }} [options]
  * @returns {string[]}
  */
-function polykit_collect_locale_warnings(original, text) {
-	return polykit_collect_locale_checks(original, text).warning;
+function polykit_collect_locale_warnings(original, text, options = {}) {
+	return polykit_collect_locale_checks(original, text, options).warning;
 }
 
 /**
  * @param {string} original 原文。
  * @param {string} text 訳文。
+ * @param {{ is_comma_list?: boolean, meta_text?: string }} [options]
  * @returns {string[]}
  */
-function polykit_collect_locale_notices(original, text) {
-	return polykit_collect_locale_checks(original, text).notice;
+function polykit_collect_locale_notices(original, text, options = {}) {
+	return polykit_collect_locale_checks(original, text, options).notice;
 }

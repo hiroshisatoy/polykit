@@ -283,4 +283,77 @@ Deno.test("locale validation helpers", () => {
 		context.polykit_mixed_boundary_needs_space("s", "の"),
 		true,
 	);
+	// 1-4: 公式用語「eコマース」は英日スペース例外。
+	assert.strictEqual(
+		context.polykit_get_unspaced_mixed_boundary("GA4 eコマースイベントを送信します。"),
+		"",
+	);
+	// URL 直後に日本語が続いても URL 部分だけをマスクする。
+	assert.strictEqual(
+		context.polykit_mask_locale_text("詳しくは https://example.com/a,bを参照。"),
+		"詳しくは \x01を参照。",
+	);
+});
+
+Deno.test("expanded katakana choon rules (4-1 / 4-2)", () => {
+	const integration = makeIntegrationContext(["ja_katakana_choon"]);
+	const collect = (text) => Array.from(integration.polykit_collect_locale_warnings("", text));
+	assert.deepStrictEqual(collect("AI プロバイダを選択"), [
+		"ja_katakana_choon_wrong|プロバイダー|プロバイダ",
+	]);
+	assert.deepStrictEqual(collect("パラメータを設定"), [
+		"ja_katakana_choon_wrong|パラメーター|パラメータ",
+	]);
+	assert.deepStrictEqual(collect("フィルタを適用"), [
+		"ja_katakana_choon_wrong|フィルター|フィルタ",
+	]);
+	assert.deepStrictEqual(collect("結果をフィルタリング"), []);
+	assert.deepStrictEqual(collect("カテゴリを選択"), [
+		"ja_katakana_choon_wrong|カテゴリー|カテゴリ",
+	]);
+	assert.deepStrictEqual(collect("データベースクエリが失敗"), [
+		"ja_katakana_choon_wrong|クエリー|クエリ",
+	]);
+	assert.deepStrictEqual(collect("セキュリティーとライブラリー"), [
+		"ja_katakana_choon_wrong|セキュリティ|セキュリティー",
+		"ja_katakana_choon_wrong|ライブラリ|ライブラリー",
+	]);
+	assert.deepStrictEqual(
+		collect("プロバイダー・パラメーター・フィルター・カテゴリー・クエリー・セキュリティ・ライブラリ"),
+		[],
+	);
+});
+
+Deno.test("comma-separated keyword list exempts ASCII comma but keeps period check (1-1)", () => {
+	const integration = makeIntegrationContext(["ja_japanese_punctuation"]);
+	const meta_text = "Translators: Comma-separated words people search with to find this admin screen.";
+	assert.deepStrictEqual(
+		Array.from(
+			integration.polykit_collect_locale_warnings(
+				"home, overview, activity",
+				"ホーム, 概要, アクティビティ",
+				{ meta_text },
+			),
+		),
+		[],
+	);
+	assert.deepStrictEqual(
+		Array.from(
+			integration.polykit_collect_locale_warnings(
+				"home, overview",
+				"ホーム, 概要.",
+				{ meta_text },
+			),
+		),
+		["ja_japanese_punctuation|."],
+	);
+	assert.deepStrictEqual(
+		Array.from(
+			integration.polykit_collect_locale_warnings(
+				"Home, overview",
+				"ホーム, 概要",
+			),
+		),
+		["ja_japanese_punctuation|,"],
+	);
 });
